@@ -397,9 +397,9 @@ EOF
             if (line == "set limit table-entries 5000000" || line == "rdr-anchor \"zapret\"" || line == "anchor \"zapret\"") {
                 next
             }
-            sub(/^set limit table-entries 5000000/, "", line)
-            sub(/^rdr-anchor "zapret"/, "", line)
-            sub(/^anchor "zapret"/, "", line)
+            gsub(/set limit table-entries 5000000/, "", line)
+            gsub(/rdr-anchor "zapret"/, "", line)
+            gsub(/anchor "zapret"/, "", line)
             if (line == "" && $0 != "") {
                 next
             }
