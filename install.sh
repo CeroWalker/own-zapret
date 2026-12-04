@@ -376,32 +376,86 @@ EOF
 
     info "/etc/pf.conf duzenleniyor..."
     touch /etc/pf.conf
-    if ! grep -qxF 'set limit table-entries 5000000' /etc/pf.conf; then
-        if [[ -s /etc/pf.conf ]]; then
-            sed -i '' $'1i\\\nset limit table-entries 5000000' /etc/pf.conf
-        else
-            printf 'set limit table-entries 5000000\n' >> /etc/pf.conf
-        fi
-    fi
-    if ! grep -qxF 'rdr-anchor "zapret"' /etc/pf.conf; then
-        if grep -q '^rdr-anchor "com\.apple/\*"' /etc/pf.conf; then
-            sed -i '' $'/^rdr-anchor "com\\.apple\\/\\*"/i\\\nrdr-anchor "zapret"' /etc/pf.conf
-        elif grep -q '^anchor "zapret"$' /etc/pf.conf; then
-            sed -i '' $'/^anchor "zapret"$/i\\\nrdr-anchor "zapret"' /etc/pf.conf
-        else
-            printf 'rdr-anchor "zapret"\n' >> /etc/pf.conf
-        fi
-    fi
-    if ! grep -qxF 'anchor "zapret"' /etc/pf.conf; then
-        if grep -q '^anchor "com\.apple/\*"' /etc/pf.conf; then
-            sed -i '' $'/^anchor "com\\.apple\\/\\*"/i\\\nanchor "zapret"' /etc/pf.conf
-        else
-            printf 'anchor "zapret"\n' >> /etc/pf.conf
-        fi
+    if [[ ! -f /etc/pf.conf.zapret.bak ]]; then
+        cp -p /etc/pf.conf /etc/pf.conf.zapret.bak
     fi
 
+    local tmp_pf
+    tmp_pf="$(mktemp "${TMPDIR:-/tmp}/zapret-pf.conf.XXXXXX")"
+    TMP_FILES+=("${tmp_pf}")
+
+    awk '
+        BEGIN {
+            added_limit = 0
+            added_rdr = 0
+            added_anchor = 0
+            n = 0
+        }
+        {
+            line = $0
+            # Onceki veya bozuk zapret satirlarini temizle (satir birlesmesi varsa orijinali kurtar)
+            if (line == "set limit table-entries 5000000" || line == "rdr-anchor \"zapret\"" || line == "anchor \"zapret\"") {
+                next
+            }
+            sub(/^set limit table-entries 5000000/, "", line)
+            sub(/^rdr-anchor "zapret"/, "", line)
+            sub(/^anchor "zapret"/, "", line)
+            if (line == "" && $0 != "") {
+                next
+            }
+            lines[++n] = line
+        }
+        END {
+            has_scrub = 0
+            has_rdr_apple = 0
+            has_anchor_apple = 0
+            for (i = 1; i <= n; i++) {
+                if (lines[i] ~ /^scrub-anchor "com\.apple\/\*"/) has_scrub = 1
+                if (lines[i] ~ /^rdr-anchor "com\.apple\/\*"/) has_rdr_apple = 1
+                if (lines[i] ~ /^anchor "com\.apple\/\*"/) has_anchor_apple = 1
+            }
+
+            if (!has_scrub) {
+                print "set limit table-entries 5000000"
+                added_limit = 1
+            }
+
+            for (i = 1; i <= n; i++) {
+                if (!added_limit && lines[i] ~ /^scrub-anchor "com\.apple\/\*"/) {
+                    print "set limit table-entries 5000000"
+                    added_limit = 1
+                }
+                if (!added_rdr && lines[i] ~ /^rdr-anchor "com\.apple\/\*"/) {
+                    print "rdr-anchor \"zapret\""
+                    added_rdr = 1
+                }
+                if (!added_anchor && lines[i] ~ /^anchor "com\.apple\/\*"/) {
+                    if (!added_rdr && !has_rdr_apple) {
+                        print "rdr-anchor \"zapret\""
+                        added_rdr = 1
+                    }
+                    print "anchor \"zapret\""
+                    added_anchor = 1
+                }
+                print lines[i]
+            }
+
+            if (!added_rdr) {
+                print "rdr-anchor \"zapret\""
+            }
+            if (!added_anchor) {
+                print "anchor \"zapret\""
+            }
+        }
+    ' /etc/pf.conf > "${tmp_pf}"
+
     info "/etc/pf.conf dogrulaniyor ve yukleniyor..."
-    pfctl -nf /etc/pf.conf
+    if ! pfctl -nf "${tmp_pf}"; then
+        err "Olusturulan pf.conf gecersiz! /etc/pf.conf degistirilmedi."
+        err "Mevcut /etc/pf.conf dosyanizda onceden kalma bir syntax hatasi olabilir (kontrol: sudo pfctl -nf /etc/pf.conf)."
+        exit 1
+    fi
+    cat "${tmp_pf}" > /etc/pf.conf
     pfctl -qf /etc/pf.conf
 
     info "/Library/LaunchDaemons/zapret.plist olusturuluyor..."
@@ -446,11 +500,14 @@ macos_uninstall() {
     fi
 
     if [[ -f /etc/pf.conf ]]; then
-        sed -i '' \
-            -e '/^rdr-anchor "zapret"$/d' \
-            -e '/^anchor "zapret"$/d' \
-            -e '/^set limit table-entries 5000000$/d' \
-            /etc/pf.conf
+        local tmp_pf
+        tmp_pf="$(mktemp "${TMPDIR:-/tmp}/zapret-pf-clean.XXXXXX")"
+        TMP_FILES+=("${tmp_pf}")
+        awk '
+            $0 == "rdr-anchor \"zapret\"" || $0 == "anchor \"zapret\"" || $0 == "set limit table-entries 5000000" { next }
+            { print }
+        ' /etc/pf.conf > "${tmp_pf}"
+        cat "${tmp_pf}" > /etc/pf.conf
     fi
 
     rm -f /etc/pf.anchors/zapret*
