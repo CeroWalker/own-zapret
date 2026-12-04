@@ -42,7 +42,7 @@ call :print_usage
 exit /b 0
 
 :print_usage
-echo Kullanim: %~nx0 [install [superonline^|tt]^|uninstall^|status]
+echo Kullanim: %~nx0 [install [superonline^|tt^|vodafone]^|uninstall^|status]
 goto :eof
 
 :menu
@@ -79,8 +79,12 @@ goto :eof
 :select_isp
 if /I "%ISP_PROFILE%"=="superonline" goto :eof
 if /I "%ISP_PROFILE%"=="tt" goto :eof
+if /I "%ISP_PROFILE%"=="vodafone" (
+    set "ISP_PROFILE=tt"
+    goto :eof
+)
 if not "%ISP_PROFILE%"=="" (
-    echo [HATA] Gecersiz ISP profili: %ISP_PROFILE% ^(Desteklenenler: superonline, tt^)
+    echo [HATA] Gecersiz ISP profili: %ISP_PROFILE% ^(Desteklenenler: superonline, tt, vodafone^)
     goto :fail
 )
 if "%INTERACTIVE%"=="0" (
@@ -90,7 +94,7 @@ if "%INTERACTIVE%"=="0" (
 echo.
 echo === ISP ^(Internet Servis Saglayici^) Secimi ===
 echo [1] Superonline / Genel ^(Varsayilan^)
-echo [2] Turk Telekom ^(TTNET^)
+echo [2] Turk Telekom / Vodafone
 set "ISP_CHOICE="
 set /p "ISP_CHOICE=Seciminiz [1-2] (Varsayilan: 1): "
 if "%ISP_CHOICE%"=="" set "ISP_CHOICE=1"

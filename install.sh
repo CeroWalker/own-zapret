@@ -126,9 +126,10 @@ require_root() {
 select_isp() {
     if [[ -n "${ISP_PROFILE}" ]]; then
         case "${ISP_PROFILE}" in
-            superonline|tt) return 0 ;;
+            superonline) return 0 ;;
+            tt|turktelekom|vodafone) ISP_PROFILE="tt"; return 0 ;;
             *)
-                err "Gecersiz ISP profili: ${ISP_PROFILE} (Desteklenenler: superonline, tt)"
+                err "Gecersiz ISP profili: ${ISP_PROFILE} (Desteklenenler: superonline, tt, vodafone)"
                 exit 1
                 ;;
         esac
@@ -138,12 +139,12 @@ select_isp() {
         local isp_choice
         printf '\n=== ISP (Internet Servis Saglayici) Secimi ===\n'
         printf '[1] Superonline / Genel (Varsayilan)\n'
-        printf '[2] Turk Telekom (TTNET)\n'
+        printf '[2] Turk Telekom / Vodafone\n'
         printf 'Seciminiz [1-2] (Varsayilan: 1): '
         read -r isp_choice || { printf '\n'; exit 0; }
         case "${isp_choice:-1}" in
             1|superonline) ISP_PROFILE="superonline" ;;
-            2|tt|turktelekom) ISP_PROFILE="tt" ;;
+            2|tt|turktelekom|vodafone) ISP_PROFILE="tt" ;;
             *)
                 err "Gecersiz ISP secimi: ${isp_choice}"
                 exit 1
@@ -640,7 +641,7 @@ show_menu() {
 }
 
 usage() {
-    printf 'Kullanim: %s [install [superonline|tt]|uninstall|status]\n' "$0"
+    printf 'Kullanim: %s [install [superonline|tt|vodafone]|uninstall|status]\n' "$0"
 }
 
 main() {

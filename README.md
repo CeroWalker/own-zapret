@@ -23,7 +23,7 @@ Argumansiz calistirildiginda interaktif menu acilir (`[1] Kur ve Baslat`, `[2] K
 # Linux / macOS
 bash install.sh install                # Interaktif ISP secimi (varsayilan: superonline)
 bash install.sh install superonline    # Superonline / Genel profili
-bash install.sh install tt             # Turk Telekom (TTNET) profili
+bash install.sh install tt             # Turk Telekom / Vodafone profili (alias: vodafone)
 bash install.sh status
 bash install.sh uninstall
 ```
@@ -32,7 +32,7 @@ bash install.sh uninstall
 :: Windows
 install.bat install                    :: Superonline / Genel (varsayilan)
 install.bat install superonline        :: Superonline / Genel profili
-install.bat install tt                 :: Turk Telekom (TTNET) profili
+install.bat install tt                 :: Turk Telekom / Vodafone profili (alias: vodafone)
 install.bat status
 install.bat uninstall
 ```
@@ -41,7 +41,7 @@ install.bat uninstall
 
 ## Desteklenen Platformlar ve ISP Profilleri
 
-| Platform | Betik | Bilesenler | Superonline / Genel | Turk Telekom (TTNET) |
+| Platform | Betik | Bilesenler | Superonline / Genel | Turk Telekom / Vodafone |
 | :--- | :--- | :--- | :--- | :--- |
 | **Linux** (`x86_64`, `arm64`, `x86`, `armv7`) | `install.sh` | `nfqws` + `nftables` / `iptables` + `systemd` | TCP 80/443 `fake` + `badseq`; UDP 443 & Discord/STUN `fake` (`repeats=3`) | TCP 80/443 `fake,multisplit` (`split-pos=2,midsld`) + `badseq`; UDP `fake` (`repeats=6`) |
 | **macOS** (Apple Silicon & Intel) | `install.sh` | `tpws` + `pf` + `LaunchDaemon` | TCP 80 `methodeol`; TCP 443 `split-pos=1,midsld --disorder` | TCP 80 `methodeol`; TCP 443 `tlsrec=sniext+1 --split-pos=midsld --disorder` |
