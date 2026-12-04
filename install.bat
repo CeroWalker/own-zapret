@@ -4,6 +4,7 @@ setlocal EnableExtensions
 set "ZAPRET_DIR=C:\zapret"
 set "ZAPRET_BASE_URL=https://raw.githubusercontent.com/bol-van/zapret-win-bundle/master/zapret-winws"
 set "INTERACTIVE=0"
+set "ISP_PROFILE="
 
 if /I "%~1"=="-h" goto :show_help
 if /I "%~1"=="--help" goto :show_help
@@ -17,7 +18,10 @@ if "%~1"=="" (
     goto :menu
 )
 
-if /I "%~1"=="install" goto :do_install
+if /I "%~1"=="install" (
+    if not "%~2"=="" set "ISP_PROFILE=%~2"
+    goto :do_install
+)
 if /I "%~1"=="uninstall" goto :do_uninstall
 if /I "%~1"=="status" goto :do_status
 
@@ -38,7 +42,7 @@ call :print_usage
 exit /b 0
 
 :print_usage
-echo Kullanim: %~nx0 [install^|uninstall^|status]
+echo Kullanim: %~nx0 [install [superonline^|tt]^|uninstall^|status]
 goto :eof
 
 :menu
@@ -72,7 +76,39 @@ sc delete WinDivert >nul 2>&1
 timeout /t 1 /nobreak >nul
 goto :eof
 
+:select_isp
+if /I "%ISP_PROFILE%"=="superonline" goto :eof
+if /I "%ISP_PROFILE%"=="tt" goto :eof
+if not "%ISP_PROFILE%"=="" (
+    echo [HATA] Gecersiz ISP profili: %ISP_PROFILE% ^(Desteklenenler: superonline, tt^)
+    goto :fail
+)
+if "%INTERACTIVE%"=="0" (
+    set "ISP_PROFILE=superonline"
+    goto :eof
+)
+echo.
+echo === ISP ^(Internet Servis Saglayici^) Secimi ===
+echo [1] Superonline / Genel ^(Varsayilan^)
+echo [2] Turk Telekom ^(TTNET^)
+set "ISP_CHOICE="
+set /p "ISP_CHOICE=Seciminiz [1-2] (Varsayilan: 1): "
+if "%ISP_CHOICE%"=="" set "ISP_CHOICE=1"
+if "%ISP_CHOICE%"=="1" (
+    set "ISP_PROFILE=superonline"
+    goto :eof
+)
+if "%ISP_CHOICE%"=="2" (
+    set "ISP_PROFILE=tt"
+    goto :eof
+)
+echo [HATA] Gecersiz ISP secimi: %ISP_CHOICE%
+goto :fail
+
 :do_install
+call :select_isp
+if errorlevel 1 exit /b 1
+echo [INFO] Secilen ISP profili: %ISP_PROFILE%
 echo [INFO] Eski zapret ve WinDivert servisleri durdurulup siliniyor ^(varsa^)...
 call :stop_and_delete_services
 
@@ -135,8 +171,12 @@ if errorlevel 1 (
     goto :fail
 )
 
-echo [INFO] Windows zapret servisi olusturuluyor...
-sc create zapret binPath= "\"C:\zapret\winws.exe\" --wf-tcp=80,443 --wf-udp=443,50000-65535 --filter-tcp=80 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=3 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-udp=50000-65535 --filter-l7=discord,stun --dpi-desync=fake --dpi-desync-repeats=3" DisplayName= "Zapret DPI Bypass" start= auto
+echo [INFO] Windows zapret servisi olusturuluyor ^(%ISP_PROFILE%^)...
+if /I "%ISP_PROFILE%"=="tt" (
+    sc create zapret binPath= "\"C:\zapret\winws.exe\" --wf-tcp=80,443 --wf-udp=443,50000-65535 --filter-tcp=80 --dpi-desync=fake,multisplit --dpi-desync-split-pos=2 --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-tcp=443 --dpi-desync=fake,multisplit --dpi-desync-split-pos=2,midsld --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=6 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-udp=50000-65535 --filter-l7=discord,stun --dpi-desync=fake --dpi-desync-repeats=6" DisplayName= "Zapret DPI Bypass" start= auto
+) else (
+    sc create zapret binPath= "\"C:\zapret\winws.exe\" --wf-tcp=80,443 --wf-udp=443,50000-65535 --filter-tcp=80 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=3 --hostlist=\"C:\zapret\hosts.txt\" --new --filter-udp=50000-65535 --filter-l7=discord,stun --dpi-desync=fake --dpi-desync-repeats=3" DisplayName= "Zapret DPI Bypass" start= auto
+)
 if errorlevel 1 (
     echo [HATA] zapret servisi olusturulamadi!
     goto :fail
@@ -158,7 +198,10 @@ if errorlevel 1 (
     sc query zapret
     goto :fail
 )
-echo [INFO] Windows Zapret servisi basariyla baslatildi ^(RUNNING^).
+echo [INFO] Windows Zapret servisi basariyla baslatildi ^(RUNNING - ISP: %ISP_PROFILE%^).
+if /I "%ISP_PROFILE%"=="tt" (
+    echo [WARN] Turk Telekom DNS zehirlemesi yapiyorsa ag/tarayici DNS ayarini 1.1.1.1 / 8.8.8.8 veya DoH yapin.
+)
 
 goto :done
 

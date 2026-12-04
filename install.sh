@@ -9,7 +9,9 @@ ZAPRET_TARBALL_URL="https://github.com/bol-van/zapret/releases/download/${ZAPRET
 ZAPRET_DIR="/opt/zapret"
 
 OS_TYPE=""
+ISP_PROFILE=""
 TMP_FILE=""
+TMP_FILES=()
 
 HOSTS=(
     "instagram.com"
@@ -47,6 +49,12 @@ cleanup() {
     if [[ -n "${TMP_FILE:-}" && -f "${TMP_FILE}" ]]; then
         rm -f "${TMP_FILE}"
     fi
+    local f
+    for f in "${TMP_FILES[@]+${TMP_FILES[@]}}"; do
+        if [[ -n "${f}" && -f "${f}" ]]; then
+            rm -f "${f}"
+        fi
+    done
 }
 trap cleanup EXIT
 
@@ -97,7 +105,6 @@ detect_os() {
 }
 
 require_root() {
-    local action="${1:-}"
     if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
         if ! command -v sudo >/dev/null 2>&1; then
             err "Bu islem icin root yetkisi gerekiyor fakat 'sudo' bulunamadi."
@@ -108,11 +115,42 @@ require_root() {
             exit 1
         fi
         info "Root yetkisi gerekiyor, sudo ile yeniden baslatiliyor..."
-        if [[ -n "${action}" ]]; then
-            exec sudo -- bash "${SCRIPT_PATH}" "${action}"
+        if [[ $# -gt 0 ]]; then
+            exec sudo -- bash "${SCRIPT_PATH}" "$@"
         else
             exec sudo -- bash "${SCRIPT_PATH}"
         fi
+    fi
+}
+
+select_isp() {
+    if [[ -n "${ISP_PROFILE}" ]]; then
+        case "${ISP_PROFILE}" in
+            superonline|tt) return 0 ;;
+            *)
+                err "Gecersiz ISP profili: ${ISP_PROFILE} (Desteklenenler: superonline, tt)"
+                exit 1
+                ;;
+        esac
+    fi
+
+    if [[ -t 0 ]]; then
+        local isp_choice
+        printf '\n=== ISP (Internet Servis Saglayici) Secimi ===\n'
+        printf '[1] Superonline / Genel (Varsayilan)\n'
+        printf '[2] Turk Telekom (TTNET)\n'
+        printf 'Seciminiz [1-2] (Varsayilan: 1): '
+        read -r isp_choice || { printf '\n'; exit 0; }
+        case "${isp_choice:-1}" in
+            1|superonline) ISP_PROFILE="superonline" ;;
+            2|tt|turktelekom) ISP_PROFILE="tt" ;;
+            *)
+                err "Gecersiz ISP secimi: ${isp_choice}"
+                exit 1
+                ;;
+        esac
+    else
+        ISP_PROFILE="superonline"
     fi
 }
 
@@ -156,7 +194,10 @@ write_hostlists() {
 # ==============================================================================
 
 linux_install() {
-    require_root "install"
+    select_isp
+    require_root "install" "${ISP_PROFILE}"
+
+    info "Secilen ISP profili: ${ISP_PROFILE}"
 
     info "Eski zapret servisleri durduruluyor (varsa)..."
     if command -v systemctl >/dev/null 2>&1; then
@@ -211,7 +252,14 @@ linux_install() {
     install -m 755 "${src_bin_dir}/ip2net" "${ZAPRET_DIR}/ip2net/ip2net"
     install -m 755 "${src_bin_dir}/mdig"   "${ZAPRET_DIR}/mdig/mdig"
 
-    info "${ZAPRET_DIR}/config olusturuluyor..."
+    local nfqws_opt
+    if [[ "${ISP_PROFILE}" == "tt" ]]; then
+        nfqws_opt='--filter-tcp=80 --dpi-desync=fake,multisplit --dpi-desync-split-pos=2 --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 <HOSTLIST> --new --filter-tcp=443 --dpi-desync=fake,multisplit --dpi-desync-split-pos=2,midsld --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 <HOSTLIST> --new --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=6 <HOSTLIST> --new --filter-udp=50000-65535 --filter-l7=discord,stun --dpi-desync=fake --dpi-desync-repeats=6'
+    else
+        nfqws_opt='--filter-tcp=80 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 <HOSTLIST> --new --filter-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 <HOSTLIST> --new --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=3 <HOSTLIST> --new --filter-udp=50000-65535 --filter-l7=discord,stun --dpi-desync=fake --dpi-desync-repeats=3'
+    fi
+
+    info "${ZAPRET_DIR}/config olusturuluyor (${ISP_PROFILE})..."
     printf 'FWTYPE=%s\n' "${fwtype}" > "${ZAPRET_DIR}/config"
     cat <<'EOF' >> "${ZAPRET_DIR}/config"
 SET_MAXELEM=522288
@@ -235,7 +283,9 @@ NFQWS_TCP_PKT_OUT=$((6+$AUTOHOSTLIST_RETRANS_THRESHOLD))
 NFQWS_TCP_PKT_IN=3
 NFQWS_UDP_PKT_OUT=$((6+$AUTOHOSTLIST_RETRANS_THRESHOLD))
 NFQWS_UDP_PKT_IN=0
-NFQWS_OPT="--filter-tcp=80 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 <HOSTLIST> --new --filter-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 <HOSTLIST> --new --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=3 <HOSTLIST> --new --filter-udp=50000-65535 --filter-l7=discord,stun --dpi-desync=fake --dpi-desync-repeats=3"
+EOF
+    printf 'NFQWS_OPT="%s"\n' "${nfqws_opt}" >> "${ZAPRET_DIR}/config"
+    cat <<'EOF' >> "${ZAPRET_DIR}/config"
 MODE_FILTER=hostlist
 FLOWOFFLOAD=none
 INIT_APPLY_FW=1
@@ -275,7 +325,10 @@ EOF
         "${ZAPRET_DIR}/init.d/sysv/zapret" start
     fi
 
-    info "Linux Zapret kurulumu tamamlandi."
+    info "Linux Zapret kurulumu tamamlandi (ISP: ${ISP_PROFILE})."
+    if [[ "${ISP_PROFILE}" == "tt" ]]; then
+        warn "Turk Telekom DNS zehirlemesi yapiyorsa sistem/tarayici DNS ayarini 1.1.1.1 / 8.8.8.8 veya DoH (Secure DNS) yapin."
+    fi
 }
 
 linux_uninstall() {
@@ -314,7 +367,10 @@ linux_status() {
 # ==============================================================================
 
 macos_install() {
-    require_root "install"
+    select_isp
+    require_root "install" "${ISP_PROFILE}"
+
+    info "Secilen ISP profili: ${ISP_PROFILE}"
 
     info "Eski macOS zapret servisi durduruluyor (varsa)..."
     launchctl bootout system/zapret 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/zapret.plist 2>/dev/null || true
@@ -355,13 +411,22 @@ macos_install() {
     info "Gatekeeper karantina ozelligi temizleniyor..."
     xattr -dr com.apple.quarantine "${ZAPRET_DIR}" 2>/dev/null || true
 
-    info "${ZAPRET_DIR}/config olusturuluyor..."
+    local tpws_opt
+    if [[ "${ISP_PROFILE}" == "tt" ]]; then
+        tpws_opt='--filter-tcp=80 --methodeol <HOSTLIST> --new --filter-tcp=443 --tlsrec=sniext+1 --split-pos=midsld --disorder <HOSTLIST>'
+    else
+        tpws_opt='--filter-tcp=80 --methodeol <HOSTLIST> --new --filter-tcp=443 --split-pos=1,midsld --disorder <HOSTLIST>'
+    fi
+
+    info "${ZAPRET_DIR}/config olusturuluyor (${ISP_PROFILE})..."
     cat <<'EOF' > "${ZAPRET_DIR}/config"
 FWTYPE=pf
 GZIP_LISTS=0
 TPWS_ENABLE=1
 TPWS_PORTS=80,443
-TPWS_OPT="--filter-tcp=80 --methodeol <HOSTLIST> --new --filter-tcp=443 --split-pos=1,midsld --disorder <HOSTLIST>"
+EOF
+    printf 'TPWS_OPT="%s"\n' "${tpws_opt}" >> "${ZAPRET_DIR}/config"
+    cat <<'EOF' >> "${ZAPRET_DIR}/config"
 TPWS_SOCKS_ENABLE=0
 NFQWS_ENABLE=0
 MODE_FILTER=hostlist
@@ -485,7 +550,11 @@ EOF
     launchctl bootout system/zapret 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/zapret.plist 2>/dev/null || true
     launchctl bootstrap system /Library/LaunchDaemons/zapret.plist 2>/dev/null || launchctl load -w /Library/LaunchDaemons/zapret.plist
 
-    info "macOS Zapret kurulumu tamamlandi."
+    info "macOS Zapret kurulumu tamamlandi (ISP: ${ISP_PROFILE})."
+    if [[ "${ISP_PROFILE}" == "tt" ]]; then
+        warn "Turk Telekom DNS zehirlemesi yapiyorsa Wi-Fi DNS ayarini 1.1.1.1 / 8.8.8.8 yapin:"
+        warn "  sudo networksetup -setdnsservers Wi-Fi 1.1.1.1 8.8.8.8"
+    fi
 }
 
 macos_uninstall() {
@@ -571,7 +640,7 @@ show_menu() {
 }
 
 usage() {
-    printf 'Kullanim: %s [install|uninstall|status]\n' "$0"
+    printf 'Kullanim: %s [install [superonline|tt]|uninstall|status]\n' "$0"
 }
 
 main() {
@@ -593,8 +662,11 @@ main() {
                 exit 1
                 ;;
         esac
+    elif [[ $# -eq 2 && "$1" == "install" ]]; then
+        ISP_PROFILE="$2"
+        run_action "install"
     else
-        err "Cok fazla arguman verildi."
+        err "Gecersiz veya cok fazla arguman verildi."
         usage >&2
         exit 1
     fi
